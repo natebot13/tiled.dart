@@ -1,9 +1,11 @@
-part of tiled;
+import 'dart:math';
+
+import 'package:tiled/tiled.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <tile>
+/// `<tile>`
 ///
 /// * id: The local tile ID within its tileset.
 /// * type: The type of the tile. Refers to an object type and is used by tile
@@ -16,8 +18,8 @@ part of tiled;
 ///   chosen when it competes with others while editing with the terrain tool.
 ///   (defaults to 0)
 ///
-/// Can contain at most one: <properties>, <image> (since 0.9), <objectgroup>,
-/// <animation>.
+/// Can contain at most one: `<properties>`, `<image>` (since 0.9),
+/// `<objectgroup>`, `<animation>`.
 class Tile {
   int localId;
   String? type;
@@ -51,49 +53,50 @@ class Tile {
   String? get class_ => type;
 
   Tile.parse(Parser parser)
-      : this(
-          localId: parser.getInt('id'),
+    : this(
+        localId: parser.getInt('id'),
 
-          /// Tiled 1.9 "type" has been moved to "class"
-          type:
-              parser.getStringOrNull('class') ?? parser.getStringOrNull('type'),
+        /// Tiled 1.9 "type" has been moved to "class"
+        type: parser.getStringOrNull('class') ?? parser.getStringOrNull('type'),
 
-          probability: parser.getDouble('probability', defaults: 0),
-          terrain: parser
-                  .getStringOrNull('terrain')
-                  ?.split(',')
-                  .map((str) => str.isEmpty ? null : int.parse(str))
-                  .toList() ??
-              [],
-          image: parser.formatSpecificParsing(
-            (jsonParser) {
-              final source = jsonParser.getStringOrNull('image');
-              if (source != null) {
-                final width = jsonParser.getInt('imagewidth');
-                final height = jsonParser.getInt('imageheight');
-                return TiledImage(source: source, width: width, height: height);
-              }
+        probability: parser.getDouble('probability', defaults: 0),
+        terrain:
+            parser
+                .getStringOrNull('terrain')
+                ?.split(',')
+                .map((str) => str.isEmpty ? null : int.parse(str))
+                .toList() ??
+            [],
+        image: parser.formatSpecificParsing(
+          (json) {
+            // The image is a plain path in the JSON format.
+            final source = json.getStringOrNull('image');
+            if (source == null) {
               return null;
-            },
-            (xmlParser) =>
-                xmlParser.getSingleChildOrNullAs('image', TiledImage.parse),
-          ),
-          imageRect: Rectangle(
-            parser.getDoubleOrNull('x') ?? 0,
-            parser.getDoubleOrNull('y') ?? 0,
-            parser.getDoubleOrNull('width') ?? 0,
-            parser.getDoubleOrNull('height') ?? 0,
-          ),
-          objectGroup:
-              parser.getSingleChildOrNullAs('objectgroup', Layer.parse),
-          animation: parser.formatSpecificParsing(
-            (json) => json.getChildrenAs('animation', Frame.parse),
-            (xml) =>
-                xml
-                    .getSingleChildOrNull('animation')
-                    ?.getChildrenAs('frame', Frame.parse) ??
-                [],
-          ),
-          properties: parser.getProperties(),
-        );
+            }
+            return TiledImage(
+              source: source,
+              width: json.getInt('imagewidth'),
+              height: json.getInt('imageheight'),
+            );
+          },
+          (xml) => xml.getSingleChildOrNullAs('image', TiledImage.parse),
+        ),
+        imageRect: Rectangle(
+          parser.getDoubleOrNull('x') ?? 0,
+          parser.getDoubleOrNull('y') ?? 0,
+          parser.getDoubleOrNull('width') ?? 0,
+          parser.getDoubleOrNull('height') ?? 0,
+        ),
+        objectGroup: parser.getSingleChildOrNullAs('objectgroup', Layer.parse),
+        animation: parser.formatSpecificParsing(
+          (json) => json.getChildrenAs('animation', Frame.parse),
+          (xml) =>
+              xml
+                  .getSingleChildOrNull('animation')
+                  ?.getChildrenAs('frame', Frame.parse) ??
+              [],
+        ),
+        properties: parser.getProperties(),
+      );
 }

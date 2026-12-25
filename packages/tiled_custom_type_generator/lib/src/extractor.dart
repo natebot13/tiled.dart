@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:analyzer/dart/element/element.dart';
 import 'package:build/build.dart';
@@ -9,15 +7,13 @@ import 'package:expressions/expressions.dart';
 import 'package:glob/glob.dart';
 import 'package:source_gen/source_gen.dart'
     hide GeneratorForAnnotation, Generator;
-import 'package:logging/logging.dart';
-import 'package:generic_reader/generic_reader.dart';
 
 import 'package:tiled/tiled.dart';
 import 'package:tiled_project/tiled_project.dart';
 import 'package:tiled_custom_type_annotation/tiled_custom_type_annotation.dart';
+
 import 'field_helpers.dart';
 
-final logger = Logger('TiledCustomTypeAggregator');
 final cachedTypeNameToId = <String, int>{};
 final cachedTypeNameToColor = <String, String?>{};
 int nextId = 1;
@@ -30,25 +26,31 @@ const defaultValues = {
   PropertyType.int: 0,
   PropertyType.object: 0,
   PropertyType.string: '',
-  PropertyType.class_: {}
+  PropertyType.class_: {},
 };
 
 JsonEncoder encoder = new JsonEncoder.withIndent('    ');
 
-TypeChecker get typeChecker => TypeChecker.fromRuntime(TiledCustomType);
-TypeChecker get enumChecker => TypeChecker.fromRuntime(TiledCustomEnum);
+const typeChecker = TypeChecker.typeNamed(
+  TiledCustomType,
+  inPackage: 'tiled_custom_type_annotation',
+);
+const enumChecker = TypeChecker.typeNamed(
+  TiledCustomEnum,
+  inPackage: 'tiled_custom_type_annotation',
+);
 
 TiledCustomTypeMember decodeMemberAnnotation(ConstantReader cr) {
   final typeReader = cr.read('type');
-  final type = typeReader.isNull ? null : typeReader.get<PropertyType>();
-  return TiledCustomTypeMember(
-    type: type,
-  );
+  final type = typeReader.isNull
+      ? null
+      : PropertyType.values[typeReader.read('index').intValue];
+  return TiledCustomTypeMember(type: type);
 }
 
 TiledCustomEnum decodeEnumAnnotation(ConstantReader cr) {
   final useAsFlagsReader = cr.read('useAsFlags');
-  final useAsFlags = useAsFlagsReader.get<bool>();
+  final useAsFlags = useAsFlagsReader.boolValue;
   return TiledCustomEnum(useAsFlags: useAsFlags);
 }
 
@@ -61,21 +63,19 @@ class TiledCustomTypeAggregator implements Builder {
 
   @override
   Map<String, List<String>> get buildExtensions => {
-        r'$lib$': [_outFile, 'custom_type_parser.g.dart'],
-      };
+    r'$lib$': [_outFile, 'custom_type_parser.g.dart'],
+  };
 
   @override
   FutureOr<void> build(BuildStep buildStep) async {
-    GenericReader.addDecoder<TiledCustomTypeMember>(decodeMemberAnnotation);
-    GenericReader.addDecoder<TiledCustomEnum>(decodeEnumAnnotation);
-
     log.info('Processing with $includeList to $_outFile');
 
     await for (final projectAsset in buildStep.findAssets(
       Glob('**.tiled-project'),
     )) {
-      final projectJson =
-          jsonDecode(await buildStep.readAsString(projectAsset));
+      final projectJson = jsonDecode(
+        await buildStep.readAsString(projectAsset),
+      );
       final tiledProject = TiledProject.fromJson(projectJson);
       for (final propertyType in tiledProject.propertyTypes) {
         final typeName = propertyType.name;
@@ -83,7 +83,7 @@ class TiledCustomTypeAggregator implements Builder {
         int cachedId = cachedTypeNameToId[typeName] ?? propertyType.id;
         if (nextId <= cachedId) nextId = cachedId + 1;
         if (cachedId != propertyType.id) {
-          logger.warning(
+          log.warning(
             'Custom types with the same name have different ids! Using the lower id.',
           );
           cachedId = cachedId < propertyType.id ? cachedId : propertyType.id;
@@ -96,13 +96,13 @@ class TiledCustomTypeAggregator implements Builder {
 
     for (final included in includeList) {
       final uri = Uri.parse(included);
-      final packageUri = await Isolate.resolvePackageUri(uri);
-      log.fine('Parsing file at $packageUri for external custom types');
-      if (packageUri == null) {
+      final includedAsset = AssetId.resolve(uri);
+      log.fine('Parsing $includedAsset for external custom types');
+      if (!await buildStep.canRead(includedAsset)) {
         log.warning('Included type file not found: $included');
         return;
       }
-      final content = File.fromUri(packageUri).readAsStringSync();
+      final content = await buildStep.readAsString(includedAsset);
       final json = jsonDecode(content);
       if (json is! List<dynamic>) {
         log.warning('Included file $included is not a list of types');
@@ -110,10 +110,10 @@ class TiledCustomTypeAggregator implements Builder {
       for (final item in json) {
         if (item is Map<String, dynamic>) {
           final includedType = CustomPropertyType.fromJson(item);
-          includedType.id =
-              (cachedTypeNameToId[includedType.name] ??= nextId++);
-          includedType.color =
-              (cachedTypeNameToColor[includedType.name] ??= includedType.color);
+          includedType.id = (cachedTypeNameToId[includedType.name] ??=
+              nextId++);
+          includedType.color = (cachedTypeNameToColor[includedType.name] ??=
+              includedType.color);
 
           properties.add(includedType);
         }
@@ -156,8 +156,9 @@ class TiledCustomTypeAggregator implements Builder {
           }
           if (prop.type == 'enum') {
             lookup(name) => "$typeName.values.asNameMap()[$name]!";
-            customEnumGuts
-                .write("  if (property.propertyType == '$typeName') return ");
+            customEnumGuts.write(
+              "  if (property.propertyType == '$typeName') return ",
+            );
             if (prop.valuesAsFlags ?? false) {
               customEnumGuts.writeln(
                 "property.value.split(',').map((name) => ${lookup('name')}).toList();",
@@ -208,12 +209,12 @@ class TiledCustomTypeAggregator implements Builder {
     codeBuffer.writeln('}');
     codeBuffer.writeln();
 
-    buildStep.writeAsString(
+    await buildStep.writeAsString(
       buildStep.allowedOutputs.first,
       encoder.convert(properties),
     );
 
-    buildStep.writeAsString(
+    await buildStep.writeAsString(
       buildStep.allowedOutputs.skip(1).first,
       codeBuffer.toString(),
     );
@@ -240,7 +241,9 @@ Iterable<String> objectRefPaths(
 
 class CustomTypeGenerator {
   Iterable<CustomPropertyType> generate(
-      LibraryReader library, BuildStep buildStep) {
+    LibraryReader library,
+    BuildStep buildStep,
+  ) {
     final values = <CustomPropertyType>{};
 
     for (final annotatedElement in library.annotatedWith(enumChecker)) {
@@ -269,7 +272,10 @@ class CustomTypeGenerator {
   }
 
   CustomPropertyType? generateForAnnotatedElement(
-      Element element, ConstantReader annotation, BuildStep buildStep) {
+    Element element,
+    ConstantReader annotation,
+    BuildStep buildStep,
+  ) {
     if (element is! ClassElement && element is! EnumElement) {
       throw InvalidGenerationSourceError(
         'ya put the annotation in the wrong spot, dummy',
@@ -291,9 +297,7 @@ class CustomTypeGenerator {
 class ClassGeneratorHelper {
   final ClassElement element;
 
-  ClassGeneratorHelper(
-    this.element,
-  );
+  ClassGeneratorHelper(this.element);
 
   CustomPropertyType? generate(BuildStep buildStep) {
     final sortedFields = createSortedFieldSet(element);
@@ -307,10 +311,11 @@ class ClassGeneratorHelper {
       <String, FieldElement>{},
       (map, field) {
         if (!field.isPublic) {
-          unavailableReasons[field.name] = 'It is assigned to a private field.';
+          unavailableReasons[field.name!] =
+              'It is assigned to a private field.';
         } else if (field.getter == null) {
           assert(field.setter != null);
-          unavailableReasons[field.name] =
+          unavailableReasons[field.name!] =
               'Setter-only properties are not supported.';
           log.warning('Setters are ignored: ${element.name}.${field.name}');
         } else if (!field.isFinal && field.setter == null) {
@@ -318,7 +323,7 @@ class ClassGeneratorHelper {
           // skip non-final getters
         } else {
           assert(!map.containsKey(field.name));
-          map[field.name] = field;
+          map[field.name!] = field;
         }
 
         return map;
@@ -327,27 +332,24 @@ class ClassGeneratorHelper {
 
     final evaluator = const ExpressionEvaluator();
     final defaultParameters = {
-      for (final parameter in element.unnamedConstructor!.parameters
-          .where((parameter) => parameter.isInitializingFormal)
-          .where((element) => element.hasDefaultValue))
-        parameter.name:
-            evaluator.eval(Expression.parse(parameter.defaultValueCode!), {})
+      for (final parameter
+          in element.unnamedConstructor!.formalParameters
+              .where((parameter) => parameter is FieldFormalParameterElement)
+              .where((element) => element.hasDefaultValue))
+        parameter.name!: evaluator.eval(
+          Expression.parse(parameter.defaultValueCode!),
+          {},
+        ),
     };
 
     var accessibleFieldSet = accessibleFields.values.toSet();
-    final memberChecker = TypeChecker.fromRuntime(TiledCustomTypeMember);
+    final memberChecker = tiledMemberChecker;
     return CustomPropertyType()
       ..type = 'class'
-      ..name = element.name
+      ..name = element.name!
       ..id = cachedTypeNameToId[element.name]!
       ..color = cachedTypeNameToColor[element.name]
-      ..useAs = [
-        'property',
-        'map',
-        'layer',
-        'object',
-        'tile',
-      ]
+      ..useAs = ['property', 'map', 'layer', 'object', 'tile']
       ..members = accessibleFieldSet.map((field) {
         final memberReader = ConstantReader(
           memberChecker.firstAnnotationOf(field),
@@ -355,13 +357,18 @@ class ClassGeneratorHelper {
 
         TiledCustomTypeMember memberAnnotation = TiledCustomTypeMember();
         if (!memberReader.isNull) {
-          memberAnnotation = memberReader.get<TiledCustomTypeMember>();
+          memberAnnotation = decodeMemberAnnotation(memberReader);
         }
 
-        var typeString = field.type.getDisplayString(withNullability: false);
+        var typeString = field.type.getDisplayString();
+        // Nullability is not part of the Tiled type name.
+        if (typeString.endsWith('?')) {
+          typeString = typeString.substring(0, typeString.length - 1);
+        }
         if (typeString == 'String') typeString = 'string';
         if (typeString == 'double') typeString = 'float';
-        var memberType = memberAnnotation.type ??
+        var memberType =
+            memberAnnotation.type ??
             PropertyType.values.asNameMap()[typeString] ??
             PropertyType.class_;
 
@@ -375,7 +382,7 @@ class ClassGeneratorHelper {
         }
 
         return Member(
-          name: field.name,
+          name: field.name!,
           type: memberType.name,
           propertyType: propertyType,
           value: defaultParameters[field.name] ?? defaultValues[memberType]!,
@@ -391,13 +398,13 @@ class EnumGeneratorHelper {
   CustomPropertyType? generate() {
     return CustomPropertyType()
       ..id = cachedTypeNameToId[element.name]!
-      ..name = element.name
+      ..name = element.name!
       ..storageType = 'string'
       ..type = 'enum'
       ..values = element.fields
-          .map((field) => field.name)
-          .where((e) => e != 'values')
+          .where((field) => field.isEnumConstant)
+          .map((field) => field.name!)
           .toList()
-      ..valuesAsFlags = annotation.get<TiledCustomEnum>().useAsFlags;
+      ..valuesAsFlags = decodeEnumAnnotation(annotation).useAsFlags;
   }
 }

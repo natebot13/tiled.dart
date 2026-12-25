@@ -10,7 +10,7 @@ SomeCoolObject _$SomeCoolObjectFromJson(Map<String, dynamic> json) =>
     SomeCoolObject(
       choice: $enumDecode(_$MyEnumEnumMap, json['choice']),
       name: json['name'] as String,
-      theAgeOfAThing: json['theAgeOfAThing'] as int,
+      theAgeOfAThing: (json['theAgeOfAThing'] as num).toInt(),
       decimal: (json['decimal'] as num).toDouble(),
     );
 

@@ -1,9 +1,11 @@
-part of tiled;
+import 'dart:typed_data';
+
+import 'package:tiled/src/parser.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <wangtile>
+/// `<wangtile>`
 ///
 /// Defines a Wang tile, by referring to a tile in the tileset and associating
 /// it with a certain Wang ID.
@@ -35,19 +37,18 @@ class WangTile {
   });
 
   WangTile.parse(Parser parser)
-      : this(
-          tileId: parser.getInt('tileid'),
-          wangId: parseWangIds(
-            parser.formatSpecificParsing(
-              (json) => json.getIntList('wangid'),
-              (xml) =>
-                  xml.getString('wangid').split(',').map(int.parse).toList(),
-            ),
+    : this(
+        tileId: parser.getInt('tileid'),
+        wangId: parseWangIds(
+          parser.formatSpecificParsing(
+            (json) => json.getIntList('wangid'),
+            (xml) => xml.getString('wangid').split(',').map(int.parse).toList(),
           ),
-          hFlip: parser.getBool('hflip', defaults: false),
-          vFlip: parser.getBool('vflip', defaults: false),
-          dFlip: parser.getBool('dflip', defaults: false),
-        );
+        ),
+        hFlip: parser.getBool('hflip', defaults: false),
+        vFlip: parser.getBool('vflip', defaults: false),
+        dFlip: parser.getBool('dflip', defaults: false),
+      );
 
   static List<int> parseWangIds(List<int> value) {
     final bytes = Uint8List.fromList(value);

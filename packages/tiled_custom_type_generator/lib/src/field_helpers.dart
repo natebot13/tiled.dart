@@ -4,29 +4,29 @@
 
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/src/dart/element/inheritance_manager3.dart' // ignore: implementation_imports
-    show
-        InheritanceManager3;
 import 'package:source_gen/source_gen.dart';
 import 'package:tiled_custom_type_annotation/tiled_custom_type_annotation.dart';
 
-const _tiledKeyChecker = TypeChecker.fromRuntime(TiledCustomTypeMember);
+const tiledMemberChecker = TypeChecker.typeNamed(
+  TiledCustomTypeMember,
+  inPackage: 'tiled_custom_type_annotation',
+);
 
 bool hasTiledKeyAnnotation(FieldElement element) =>
     _tiledKeyAnnotation(element) != null;
 
 DartObject? _tiledKeyAnnotation(FieldElement element) =>
-    _tiledKeyChecker.firstAnnotationOf(element) ??
+    tiledMemberChecker.firstAnnotationOf(element) ??
     (element.getter == null
         ? null
-        : _tiledKeyChecker.firstAnnotationOf(element.getter!));
+        : tiledMemberChecker.firstAnnotationOf(element.getter!));
 
 class _FieldSet implements Comparable<_FieldSet> {
   final FieldElement field;
   final FieldElement sortField;
 
   _FieldSet._(this.field, this.sortField)
-      : assert(field.name == sortField.name);
+    : assert(field.name == sortField.name);
 
   factory _FieldSet(FieldElement? classField, FieldElement? superField) {
     // At least one of these will != null, perhaps both.
@@ -37,8 +37,10 @@ class _FieldSet implements Comparable<_FieldSet> {
 
     // Prefer the field that's annotated with `JsonKey`, if any.
     // If not, use the class field.
-    final fieldHasJsonKey =
-        fields.firstWhere(hasTiledKeyAnnotation, orElse: () => fields.first);
+    final fieldHasJsonKey = fields.firstWhere(
+      hasTiledKeyAnnotation,
+      orElse: () => fields.first,
+    );
 
     return _FieldSet._(fieldHasJsonKey, sortField);
   }
@@ -60,7 +62,8 @@ class _FieldSet implements Comparable<_FieldSet> {
       }
 
       final checkerB = TypeChecker.fromStatic(
-          (b.enclosingElement as InterfaceElement).thisType);
+        (b.enclosingElement as InterfaceElement).thisType,
+      );
 
       if (checkerB.isAssignableFrom(a.enclosingElement)) {
         return 1;
@@ -70,10 +73,10 @@ class _FieldSet implements Comparable<_FieldSet> {
     /// Returns the offset of given field/property in its source file – with a
     /// preference for the getter if it's defined.
     int offsetFor(FieldElement e) {
-      if (e.isSynthetic) {
-        return (e.getter ?? e.setter)!.nameOffset;
+      if (e.isOriginGetterSetter) {
+        return (e.getter ?? e.setter)!.firstFragment.offset;
       }
-      return e.nameOffset;
+      return e.firstFragment.offset;
     }
 
     return offsetFor(a).compareTo(offsetFor(b));
@@ -87,35 +90,37 @@ List<FieldElement> createSortedFieldSet(ClassElement element) {
   // Get all of the fields that need to be assigned
   // TODO: support overriding the field set with an annotation option
   final elementInstanceFields = Map.fromEntries(
-      element.fields.where((e) => !e.isStatic).map((e) => MapEntry(e.name, e)));
+    element.fields.where((e) => !e.isStatic).map((e) => MapEntry(e.name!, e)),
+  );
 
   final inheritedFields = <String, FieldElement>{};
-  final manager = InheritanceManager3();
 
-  for (final v in manager.getInheritedConcreteMap2(element).values) {
+  for (final v in element.inheritedConcreteMembers.values) {
     assert(v is! FieldElement);
-    if (_dartCoreObjectChecker.isExactly(v.enclosingElement)) {
+    if (_dartCoreObjectChecker.isExactly(v.enclosingElement!)) {
       continue;
     }
 
-    if (v is PropertyAccessorElement && v.isGetter) {
+    if (v is GetterElement) {
       assert(v.variable is FieldElement);
       final variable = v.variable as FieldElement;
       assert(!inheritedFields.containsKey(variable.name));
-      inheritedFields[variable.name] = variable;
+      inheritedFields[variable.name!] = variable;
     }
   }
 
   // Get the list of all fields for `element`
-  final allFields =
-      elementInstanceFields.keys.toSet().union(inheritedFields.keys.toSet());
+  final allFields = elementInstanceFields.keys.toSet().union(
+    inheritedFields.keys.toSet(),
+  );
 
-  final fields = allFields
-      .map((e) => _FieldSet(elementInstanceFields[e], inheritedFields[e]))
-      .toList()
-    ..sort();
+  final fields =
+      allFields
+          .map((e) => _FieldSet(elementInstanceFields[e], inheritedFields[e]))
+          .toList()
+        ..sort();
 
   return fields.map((fs) => fs.field).toList(growable: false);
 }
 
-const _dartCoreObjectChecker = TypeChecker.fromRuntime(Object);
+const _dartCoreObjectChecker = TypeChecker.typeNamed(Object, inSdk: true);

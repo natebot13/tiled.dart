@@ -27,7 +27,11 @@ void main() {
     });
 
     test('sets color', () {
-      expect(objectGroup.color, equals('#555500'));
+      expect(objectGroup.colorHex, equals('#555500'));
+      expect(
+        objectGroup.color,
+        equals(ColorData.hex(int.parse('0xff555500'))),
+      );
     });
 
     test('sets opacity', () {

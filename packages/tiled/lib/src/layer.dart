@@ -1,10 +1,16 @@
-part of tiled;
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:tiled/tiled.dart';
+import 'package:xml/xml.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// All <tileset> tags shall occur before the first <layer> tag so that parsers
-/// may rely on having the tilesets before needing to resolve tiles.
+/// All `<tileset>` tags shall occur before the first `<layer>` tag so that
+/// parsers may rely on having the tilesets before needing to resolve tiles.
 ///
 /// * id: Unique ID of the layer. Each layer that added to a map gets a unique
 ///   id. Even if a layer is deleted, no layer ever gets the same ID.
@@ -31,7 +37,7 @@ part of tiled;
 /// * parallaxy: Vertical parallax factor for this layer.
 ///   Defaults to 1. (since 1.5)
 ///
-/// Can contain at most one: <properties>, <data>
+/// Can contain at most one: `<properties>`, `<data>`
 abstract class Layer {
   /// Incremental ID - unique across all layers
   int? id;
@@ -75,7 +81,13 @@ abstract class Layer {
 
   /// Hex-formatted tint color (#RRGGBB or #AARRGGBB) that is multiplied with
   /// any graphics drawn by this layer or any child layers (optional).
-  String? tintColor;
+  String? tintColorHex;
+
+  /// [ColorData] that is multiplied with any graphics drawn by this layer or
+  /// any child layers (optional).
+  ///
+  /// Parsed from [tintColorHex], will be null if parsing fails for any reason.
+  ColorData? tintColor;
 
   /// The opacity of the layer as a value from 0 to 1. Defaults to 1.
   double opacity;
@@ -87,9 +99,9 @@ abstract class Layer {
   CustomProperties properties;
 
   Layer({
-    this.id,
     required this.name,
     required this.type,
+    this.id,
     this.class_,
     this.x = 0,
     this.y = 0,
@@ -99,6 +111,7 @@ abstract class Layer {
     this.parallaxY = 1,
     this.startX,
     this.startY,
+    this.tintColorHex,
     this.tintColor,
     this.opacity = 1,
     this.visible = true,
@@ -122,7 +135,8 @@ abstract class Layer {
     final parallaxY = parser.getDouble('parallaxy', defaults: 1);
     final startX = parser.getIntOrNull('startx');
     final startY = parser.getIntOrNull('starty');
-    final tintColor = parser.getStringOrNull('tintcolor');
+    final tintColorHex = parser.getStringOrNull('tintcolor');
+    final tintColor = parser.getColorOrNull('tintcolor');
     final opacity = parser.getDouble('opacity', defaults: 1);
     final visible = parser.getBool('visible', defaults: true);
     final properties = parser.getProperties();
@@ -136,13 +150,16 @@ abstract class Layer {
           (json) => json, // data is just a string or list of int on JSON
           (xml) => xml.getSingleChildOrNull('data'),
         );
-        final compression = parser.getCompressionOrNull('compression') ??
+        final compression =
+            parser.getCompressionOrNull('compression') ??
             dataNode?.getCompressionOrNull('compression');
-        final encoding = parser.getFileEncodingOrNull('encoding') ??
+        final encoding =
+            parser.getFileEncodingOrNull('encoding') ??
             dataNode?.getFileEncodingOrNull('encoding') ??
             FileEncoding.csv;
         Chunk parseChunk(Parser e) => Chunk.parse(e, encoding, compression);
-        final chunks = parser.getChildrenAs('chunks', parseChunk) +
+        final chunks =
+            parser.getChildrenAs('chunks', parseChunk) +
             (dataNode?.getChildrenAs('chunk', parseChunk) ?? []);
         final data = dataNode != null
             ? parseLayerData(dataNode, encoding, compression)
@@ -159,6 +176,7 @@ abstract class Layer {
           parallaxY: parallaxY,
           startX: startX,
           startY: startY,
+          tintColorHex: tintColorHex,
           tintColor: tintColor,
           opacity: opacity,
           visible: visible,
@@ -170,17 +188,25 @@ abstract class Layer {
           chunks: chunks,
           data: data,
         );
-        break;
       case LayerType.objectGroup:
         final drawOrder = parser.getDrawOrder(
           'draworder',
           defaults: DrawOrder.topDown,
         );
-        final color = parser.getString('color', defaults: '#a0a0a4');
+        final colorHex = parser.getString(
+          'color',
+          defaults: ObjectGroup.defaultColorHex,
+        );
+        final color = parser.getColor(
+          'color',
+          defaults: ObjectGroup.defaultColor,
+        );
+
         final objects = parser.formatSpecificParsing(
           (json) => json.getChildrenAs('objects', TiledObject.parse),
           (xml) => xml.getChildrenAs('object', TiledObject.parse),
         );
+
         layer = ObjectGroup(
           id: id,
           name: name,
@@ -193,21 +219,27 @@ abstract class Layer {
           parallaxY: parallaxY,
           startX: startX,
           startY: startY,
+          tintColorHex: tintColorHex,
           tintColor: tintColor,
           opacity: opacity,
           visible: visible,
           properties: properties,
           drawOrder: drawOrder,
           objects: objects,
+          colorHex: colorHex,
           color: color,
         );
-        break;
       case LayerType.imageLayer:
-        final transparentColor = parser.getStringOrNull('transparentcolor');
+        final transparentColorHex = parser.getStringOrNull('transparentcolor');
+        final transparentColor = parser.getColorOrNull('transparentcolor');
         final image = parser.formatSpecificParsing(
-          (jsonParser) =>
-              TiledImage(source: jsonParser.getStringOrNull('image')),
-          (xmlParser) => xmlParser.getSingleChildAs('image', TiledImage.parse),
+          // The image is a plain path in the JSON format.
+          (json) => TiledImage(
+            source: json.getStringOrNull('image'),
+            width: json.getIntOrNull('imagewidth'),
+            height: json.getIntOrNull('imageheight'),
+          ),
+          (xml) => xml.getSingleChildAs('image', TiledImage.parse),
         );
         final repeatX = parser.getBool('repeatx', defaults: false);
         final repeatY = parser.getBool('repeaty', defaults: false);
@@ -225,14 +257,15 @@ abstract class Layer {
           repeatY: repeatY,
           startX: startX,
           startY: startY,
+          tintColorHex: tintColorHex,
           tintColor: tintColor,
           opacity: opacity,
           visible: visible,
           properties: properties,
           image: image,
+          transparentColorHex: transparentColorHex,
           transparentColor: transparentColor,
         );
-        break;
       case LayerType.group:
         final layers = parseLayers(parser);
         layer = Group(
@@ -247,13 +280,13 @@ abstract class Layer {
           parallaxY: parallaxY,
           startX: startX,
           startY: startY,
+          tintColorHex: tintColorHex,
           tintColor: tintColor,
           opacity: opacity,
           visible: visible,
           properties: properties,
           layers: layers,
         );
-        break;
     }
 
     return layer;
@@ -287,7 +320,7 @@ abstract class Layer {
         }
         final text = xml.element.children.first;
         if (text is XmlText) {
-          return text.text;
+          return text.value;
         }
         return null;
       },
@@ -315,15 +348,12 @@ abstract class Layer {
     switch (compression) {
       case Compression.zlib:
         decompressed = const ZLibDecoder().decodeBytes(decodedString);
-        break;
       case Compression.gzip:
-        decompressed = GZipDecoder().decodeBytes(decodedString);
-        break;
+        decompressed = const GZipDecoder().decodeBytes(decodedString);
       case Compression.zstd:
         throw UnsupportedError('zstd is an unsupported compression');
       case null:
         decompressed = decodedString;
-        break;
     }
 
     // From the tiled documentation:
@@ -340,6 +370,12 @@ abstract class Layer {
     return uint32;
   }
 }
+
+/// Called for each cell of a [TileLayer] in Tiled world tile coordinates.
+///
+/// The [x] and [y] parameters are the Tiled world tile coordinates.
+/// The [gid] parameter is the GID of the tile at the given coordinates.
+typedef TileVisitor = void Function(int x, int y, Gid gid);
 
 class TileLayer extends Layer {
   /// Column count. Same as map width for fixed-size maps.
@@ -361,16 +397,19 @@ class TileLayer extends Layer {
   /// See [tileData] for a better representation.
   List<int>? data;
 
-  /// This is not part of the tiled definitions; this is just a convinient
+  /// This is not part of the tiled definitions; this is just a convenience
   /// wrapper over the [data] field that simplifies two things:
   ///
-  /// * represents the matrix as a matrix (List<List<X>>) instead of a flat list
+  /// * represents the matrix as a matrix (`List<List<X>>`) instead of a flat
+  ///   list
   /// * wraps the gid integer into the [Gid] class for easy access of properties
   List<List<Gid>>? tileData;
 
   TileLayer({
-    super.id,
     required super.name,
+    required this.width,
+    required this.height,
+    super.id,
     super.class_,
     super.x,
     super.y,
@@ -380,20 +419,20 @@ class TileLayer extends Layer {
     super.parallaxY,
     super.startX,
     super.startY,
+    super.tintColorHex,
     super.tintColor,
     super.opacity,
     super.visible,
     super.properties,
-    required this.width,
-    required this.height,
     this.compression,
     this.encoding = FileEncoding.csv,
     this.chunks,
     this.data,
-  })  : tileData = maybeGenerate(data, width, height),
-        super(
-          type: LayerType.tileLayer,
-        );
+  }) : tileData = maybeGenerate(data, width, height),
+       super(
+         type: LayerType.tileLayer,
+       );
+
   static List<List<Gid>>? maybeGenerate(
     List<int>? data,
     int width,
@@ -404,22 +443,219 @@ class TileLayer extends Layer {
     }
     return Gid.generate(data, width, height);
   }
+
+  /// Inclusive-exclusive tile bounds of this layer in Tiled world coordinates.
+  ///
+  /// Finite layers use `[0, width) × [0, height)`. Infinite layers use the
+  /// axis-aligned bounds of all chunks (`left`/`top` are the minimum tile
+  /// indices, which may be negative). Returns `null` when there is no tile
+  /// matrix and no chunks.
+  Rectangle<int>? get contentBounds {
+    final data = tileData;
+    if (data != null) {
+      return _finiteContentBounds(data);
+    }
+
+    final layerChunks = chunks;
+    if (layerChunks != null && layerChunks.isNotEmpty) {
+      return _infiniteContentBounds(layerChunks);
+    }
+    return null;
+  }
+
+  /// Walks every cell in Tiled world tile coordinates
+  /// and calls the [action] function with the x, y, and gid of the tile.
+  void forEachTile(TileVisitor action) {
+    final data = tileData;
+    if (data != null) {
+      for (var ty = 0; ty < data.length; ty++) {
+        final row = data[ty];
+        for (var tx = 0; tx < row.length; tx++) {
+          action(tx, ty, row[tx]);
+        }
+      }
+      return;
+    }
+
+    final layerChunks = chunks;
+    if (layerChunks == null) {
+      return;
+    }
+
+    for (final chunk in layerChunks) {
+      for (var localY = 0; localY < chunk.tileData.length; localY++) {
+        final row = chunk.tileData[localY];
+        for (var localX = 0; localX < row.length; localX++) {
+          action(chunk.x + localX, chunk.y + localY, row[localX]);
+        }
+      }
+    }
+  }
+
+  /// Returns the GID at Tiled tile `(x, y)` if it exists, otherwise returns
+  /// null.
+  Gid? tileAt(int x, int y) {
+    final data = tileData;
+    if (data != null) {
+      if (y < 0 || x < 0 || y >= data.length || x >= data[y].length) {
+        return null;
+      }
+      return data[y][x];
+    }
+
+    final layerChunks = chunks;
+    if (layerChunks != null && layerChunks.isNotEmpty) {
+      final chunk = _chunkAt(layerChunks, x, y);
+      if (chunk == null) {
+        return null;
+      }
+      return chunk.tileData[y - chunk.y][x - chunk.x];
+    }
+    return null;
+  }
+
+  /// Writes [gid] at Tiled tile `(x, y)` if that cell already exists.
+  ///
+  /// Does not allocate new chunks. Returns `true` when the stored GID changed.
+  ///
+  /// NOTE: Only the [Gid] matrix is updated: [tileData] on finite layers, or
+  /// [Chunk.tileData] on infinite layers. The parsed int lists ([data] and
+  /// [Chunk.data]) are left unchanged, so they can disagree with the matrix
+  /// after a write. Runtime reads go through [tileData] / [Chunk.tileData].
+  /// `flame_tiled`'s `RenderableTiledMap.setTileData` already has this split:
+  /// it assigns into `layer.tileData` and never rewrites `layer.data`.
+  bool setTileAt(int x, int y, Gid gid) {
+    final data = tileData;
+    if (data != null) {
+      return _setFiniteTileAt(data, x, y, gid);
+    }
+
+    final layerChunks = chunks;
+    if (layerChunks != null && layerChunks.isNotEmpty) {
+      return _setInfiniteTileAt(layerChunks, x, y, gid);
+    }
+    return false;
+  }
+
+  static bool _setFiniteTileAt(
+    List<List<Gid>> data,
+    int x,
+    int y,
+    Gid gid,
+  ) {
+    // World (x, y) indexes the dense matrix directly.
+    if (y < 0 || x < 0 || y >= data.length || x >= data[y].length) {
+      return false;
+    }
+    if (_gidsEqual(data[y][x], gid)) {
+      return false;
+    }
+    data[y][x] = gid;
+    return true;
+  }
+
+  static bool _setInfiniteTileAt(
+    List<Chunk> layerChunks,
+    int x,
+    int y,
+    Gid gid,
+  ) {
+    // World (x, y) maps into whichever chunk covers that cell.
+    final chunk = _chunkAt(layerChunks, x, y);
+    if (chunk == null) {
+      // No existing chunk contains this cell; we do not grow the map.
+      return false;
+    }
+    final localX = x - chunk.x;
+    final localY = y - chunk.y;
+    if (_gidsEqual(chunk.tileData[localY][localX], gid)) {
+      return false;
+    }
+    chunk.tileData[localY][localX] = gid;
+    return true;
+  }
+
+  static Rectangle<int> _finiteContentBounds(List<List<Gid>> data) {
+    final height = data.length;
+    final width = height == 0 ? 0 : data.first.length;
+    return Rectangle(0, 0, width, height);
+  }
+
+  static Rectangle<int> _infiniteContentBounds(List<Chunk> layerChunks) {
+    var minX = layerChunks.first.x;
+    var minY = layerChunks.first.y;
+    var maxX = minX + layerChunks.first.width;
+    var maxY = minY + layerChunks.first.height;
+
+    for (var i = 1; i < layerChunks.length; i++) {
+      final chunk = layerChunks[i];
+      if (chunk.x < minX) {
+        minX = chunk.x;
+      }
+      if (chunk.y < minY) {
+        minY = chunk.y;
+      }
+      final chunkMaxX = chunk.x + chunk.width;
+      final chunkMaxY = chunk.y + chunk.height;
+      if (chunkMaxX > maxX) {
+        maxX = chunkMaxX;
+      }
+      if (chunkMaxY > maxY) {
+        maxY = chunkMaxY;
+      }
+    }
+
+    return Rectangle(minX, minY, maxX - minX, maxY - minY);
+  }
+
+  /// Returns the chunk at Tiled tile `(x, y)` if it exists, otherwise returns
+  /// null.
+  static Chunk? _chunkAt(List<Chunk> layerChunks, int x, int y) {
+    for (final chunk in layerChunks) {
+      if (x >= chunk.x &&
+          x < chunk.x + chunk.width &&
+          y >= chunk.y &&
+          y < chunk.y + chunk.height) {
+        return chunk;
+      }
+    }
+    return null;
+  }
+
+  static bool _gidsEqual(Gid current, Gid gid) {
+    return current.tile == gid.tile &&
+        current.flips.horizontally == gid.flips.horizontally &&
+        current.flips.vertically == gid.flips.vertically &&
+        current.flips.diagonally == gid.flips.diagonally &&
+        current.flips.antiDiagonally == gid.flips.antiDiagonally;
+  }
 }
 
 class ObjectGroup extends Layer {
+  static const defaultColor = ColorData.rgb(160, 160, 164);
+  static const defaultColorHex = '%a0a0a4';
+
   /// topdown (default) or index (indexOrder).
   DrawOrder drawOrder;
 
   /// List of [TiledObject].
   List<TiledObject> objects;
 
-  /// The color used to display the objects in this group.
+  /// Hex-formatted color (#RRGGBB or #AARRGGBB) used to display the objects in
+  /// this group. (defaults to gray (“#a0a0a4”))
+  String colorHex;
+
+  /// [ColorData] used to display the objects in this group.
   /// (defaults to gray (“#a0a0a4”))
-  String color;
+  ///
+  /// Parsed from [colorHex], will be fallback to [defaultColor] if parsing
+  /// fails for any reason.
+  ColorData color;
 
   ObjectGroup({
-    super.id,
     required super.name,
+    required this.objects,
+    super.id,
     super.class_,
     super.x,
     super.y,
@@ -429,24 +665,32 @@ class ObjectGroup extends Layer {
     super.parallaxY,
     super.startX,
     super.startY,
+    super.tintColorHex,
     super.tintColor,
     super.opacity,
     super.visible,
     super.properties,
     this.drawOrder = DrawOrder.topDown,
-    required this.objects,
-    this.color = '#a0a0a4',
+    this.colorHex = defaultColorHex,
+    this.color = defaultColor,
   }) : super(
-          type: LayerType.objectGroup,
-        );
+         type: LayerType.objectGroup,
+       );
 }
 
 class ImageLayer extends Layer {
   /// Image used by this layer.
   TiledImage image;
 
-  /// Hex-formatted color (#RRGGBB) (optional).
-  String? transparentColor;
+  /// Hex-formatted color (#RRGGBB or #AARRGGBB) to be rendered as transparent
+  /// (optional).
+  String? transparentColorHex;
+
+  /// [ColorData] to be rendered as transparent (optional).
+  ///
+  /// Parsed from [transparentColorHex], will be null if parsing fails for any
+  /// reason.
+  ColorData? transparentColor;
 
   /// Whether or not to repeat the image on the X-axis
   bool repeatX;
@@ -455,8 +699,11 @@ class ImageLayer extends Layer {
   bool repeatY;
 
   ImageLayer({
-    super.id,
     required super.name,
+    required this.image,
+    required this.repeatX,
+    required this.repeatY,
+    super.id,
     super.class_,
     super.x,
     super.y,
@@ -466,17 +713,16 @@ class ImageLayer extends Layer {
     super.parallaxY,
     super.startX,
     super.startY,
+    super.tintColorHex,
     super.tintColor,
     super.opacity,
     super.visible,
     super.properties,
-    required this.image,
-    required this.repeatX,
-    required this.repeatY,
+    this.transparentColorHex,
     this.transparentColor,
   }) : super(
-          type: LayerType.imageLayer,
-        );
+         type: LayerType.imageLayer,
+       );
 }
 
 class Group extends Layer {
@@ -484,8 +730,9 @@ class Group extends Layer {
   List<Layer> layers;
 
   Group({
-    super.id,
     required super.name,
+    required this.layers,
+    super.id,
     super.class_,
     super.x,
     super.y,
@@ -495,12 +742,12 @@ class Group extends Layer {
     super.parallaxY,
     super.startX,
     super.startY,
+    super.tintColorHex,
     super.tintColor,
     super.opacity,
     super.visible,
     super.properties,
-    required this.layers,
   }) : super(
-          type: LayerType.imageLayer,
-        );
+         type: LayerType.imageLayer,
+       );
 }

@@ -12,39 +12,42 @@ jobs:
   dartdoc:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: subosito/flutter-action@v1
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
       - uses: flame-engine/flame-dartdoc-action@v2
 
-  format:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - uses: subosito/flutter-action@v1
-        with:
-          channel: 'stable'
-      - uses: flame-engine/flame-format-action@v1
-
   analyze:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: subosito/flutter-action@v1
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+      - uses: bluefireteam/melos-action@v3
+      - name: Run analysis
+        run: melos analyze
+
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
-      - uses: flame-engine/flame-analyze-action@v2
+          cache: true
+      - uses: bluefireteam/melos-action@v3
+      - name: Run format
+        run: melos format --set-exit-if-changed
   # END LINTING STAGE
 
   # BEGIN TESTING STAGE
   test:
-    needs: [dartdoc, format, analyze]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: subosito/flutter-action@v1
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
-      - uses: flame-engine/flame-test-action@v1
+          cache: true
+      - uses: bluefireteam/melos-action@v3
+      - name: Run tests
+        run: melos test
   # END TESTING STAGE

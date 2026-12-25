@@ -1,4 +1,5 @@
-part of tiled;
+import 'package:tiled/tiled.dart';
+import 'package:xml/xml.dart';
 
 class ParsingException implements Exception {
   final String name;
@@ -10,6 +11,10 @@ class ParsingException implements Exception {
 class XmlParser extends Parser {
   final XmlElement element;
   XmlParser(this.element);
+
+  @override
+  String? getInnerTextOrNull() =>
+      element.innerText.isEmpty ? null : element.innerText;
 
   @override
   String? getStringOrNull(String name, {String? defaults}) {
@@ -47,6 +52,9 @@ class JsonParser extends Parser {
   JsonParser(this.json);
 
   @override
+  String? getInnerTextOrNull() => null;
+
+  @override
   String? getStringOrNull(String name, {String? defaults}) {
     return json[name]?.toString() ?? defaults;
   }
@@ -82,6 +90,8 @@ class JsonParser extends Parser {
 }
 
 abstract class Parser {
+  String? getInnerTextOrNull();
+
   String? getStringOrNull(String name, {String? defaults});
 
   List<Parser> getChildren(String name);
@@ -200,6 +210,35 @@ abstract class Parser {
     final result = getBoolOrNull(name, defaults: defaults);
     if (result == null) {
       throw ParsingException(name, null, 'Missing required bool field');
+    }
+    return result;
+  }
+
+  ColorData? getColorOrNull(String name, {ColorData? defaults}) {
+    final tiledColor = getStringOrNull(name);
+
+    // Tiled colors are stored as either ARGB or RGB hex values, so we can
+    // parse them as hex numbers with a little coercing.
+    int? colorValue;
+    if (tiledColor?.length == 7) {
+      // parse '#rrbbgg'  as hex '0xaarrggbb' with the alpha channel on full
+      colorValue = int.tryParse(tiledColor!.replaceFirst('#', '0xff'));
+    } else if (tiledColor?.length == 9) {
+      // parse '#aarrbbgg'  as hex '0xaarrggbb'
+      colorValue = int.tryParse(tiledColor!.replaceFirst('#', '0x'));
+    }
+
+    if (colorValue != null) {
+      return ColorData.hex(colorValue);
+    } else {
+      return defaults;
+    }
+  }
+
+  ColorData getColor(String name, {ColorData? defaults}) {
+    final result = getColorOrNull(name, defaults: defaults);
+    if (result == null) {
+      throw ParsingException(name, null, 'Missing required color field');
     }
     return result;
   }

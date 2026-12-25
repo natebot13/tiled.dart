@@ -1,9 +1,11 @@
-part of tiled;
+import 'package:collection/collection.dart';
+import 'package:tiled/tiled.dart';
+import 'package:xml/xml.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <property>
+/// `<property>`
 /// * name: The name of the property.
 /// * type: The type of the property.
 ///   Can be string (default), int, float, bool, color, file or object
@@ -37,7 +39,11 @@ class Property<T> {
       case PropertyType.color:
         return ColorProperty(
           name: name,
-          value: parser.getString('value', defaults: '#00000000'),
+          value: parser.getColor(
+            'value',
+            defaults: const ColorData.hex(0x00000000),
+          ),
+          hexValue: parser.getString('value', defaults: '#00000000'),
         );
 
       case PropertyType.bool:
@@ -66,19 +72,22 @@ class Property<T> {
 
       case PropertyType.string:
         final propertyType = parser.getStringOrNull('propertytype');
-        final value = parser.formatSpecificParsing((json) {
-          return json.getString('value', defaults: '');
-        }, (xml) {
-          final attrString = parser.getStringOrNull('value');
-          if (attrString != null) {
-            return attrString;
-          } else {
-            // In tmx files, multi-line text property values can be stored
-            // inside the <property> node itself instead of in the 'value'
-            // attribute
-            return xml.element.innerText;
-          }
-        });
+        final value = parser.formatSpecificParsing(
+          (json) {
+            return json.getString('value', defaults: '');
+          },
+          (xml) {
+            final attrString = parser.getStringOrNull('value');
+            if (attrString != null) {
+              return attrString;
+            } else {
+              // In tmx files, multi-line text property values can be stored
+              // inside the `<property>` node itself instead of in the 'value'
+              // attribute
+              return xml.element.innerText;
+            }
+          },
+        );
 
         return StringProperty(
           name: name,
@@ -89,14 +98,10 @@ class Property<T> {
       case PropertyType.class_:
         final propertyType = parser.getString('propertytype');
         final value = parser.formatSpecificParsing(
-          (json) {
-            return json.getObject('value');
-          },
-          (xml) {
-            throw UnsupportedError(
-              'xml custom properties are not supported yet',
-            );
-          },
+          (json) => json.getObject('value'),
+          (xml) => throw UnsupportedError(
+            'xml custom properties are not supported yet',
+          ),
         );
 
         return CustomTypeProperty(
@@ -141,7 +146,7 @@ class CustomProperties extends Iterable<Property<Object>> {
   ///  - float property -> double
   ///  - boolean property -> bool
   ///  - string property -> string
-  ///  - color property -> string (hex color)
+  ///  - color property -> ui.Color
   ///  - file property -> string (path)
   ///  - object property -> int (ID)
   T? getValue<T>(String name) {
@@ -176,16 +181,21 @@ class ObjectProperty extends Property<int> {
 }
 
 /// [value] is the color
-class ColorProperty extends Property<String> {
+class ColorProperty extends Property<ColorData> {
+  final String hexValue;
+
   ColorProperty({
     required super.name,
     required super.value,
+    required this.hexValue,
   }) : super(type: PropertyType.color);
 }
 
 /// [value] is the string text
 class StringProperty extends Property<String> {
+  /// The name of the custom type (e.g. a string enum) of this property, if any.
   String? propertyType;
+
   StringProperty({
     required super.name,
     required super.value,
@@ -209,7 +219,7 @@ class IntProperty extends Property<int> {
   }) : super(type: PropertyType.int);
 }
 
-/// [value] is the double-percision floating-point number
+/// [value] is the double-precision floating-point number
 class FloatProperty extends Property<double> {
   FloatProperty({
     required super.name,
@@ -225,9 +235,11 @@ class BoolProperty extends Property<bool> {
   }) : super(type: PropertyType.bool);
 }
 
-/// [value] is the [CustomProperties]
+/// [value] holds the raw members of a custom class property, and
+/// [propertyType] is the name of that class in the Tiled project.
 class CustomTypeProperty extends Property<Map<String, dynamic>> {
   final String propertyType;
+
   CustomTypeProperty({
     required super.name,
     required super.value,
@@ -248,8 +260,10 @@ extension PropertiesParser on Parser {
 
     // NOTE: two properties should never have the same name, if they do
     // one will simply override the other
-    final byName =
-        properties.groupFoldBy((prop) => prop.name, (previous, element) {
+    final byName = properties.groupFoldBy((prop) => prop.name, (
+      previous,
+      element,
+    ) {
       return element;
     });
 

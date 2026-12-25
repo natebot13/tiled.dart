@@ -1,12 +1,12 @@
 # Tiled Dart
 
-[![Pub](https://img.shields.io/pub/v/tiled.svg?style=popout)](https://pub.dartlang.org/packages/tiled) ![cicd](https://github.com/flame-engine/tiled.dart/workflows/cicd/badge.svg?branch=main&event=push) [![Discord](https://img.shields.io/discord/509714518008528896.svg)](https://discord.gg/pxrBmy4)
+[![Pub](https://img.shields.io/pub/v/tiled.svg?style=popout)](https://pub.dartlang.org/packages/tiled) [![cicd](https://github.com/flame-engine/tiled.dart/actions/workflows/cicd.yaml/badge.svg)](https://github.com/flame-engine/tiled.dart/actions/workflows/cicd.yaml) [![Discord](https://img.shields.io/discord/509714518008528896.svg)](https://discord.gg/pxrBmy4)
 
 A Dart Tiled library.
 
 ## Install from Dart Pub Repository
 
-To include the package as a depencency in your `pubspec.yaml`, run the following (or add it manually):
+To include the package as a dependency in your `pubspec.yaml`, run the following (or add it manually):
 
 ```sh
 dart pub add tiled
@@ -29,7 +29,7 @@ Load a TMX file into a string by any means, and then pass the string to TileMapP
     final TiledMap mapTmx = TileMapParser.parseTmx(tmxBody);
 ```
 
-If your tmx file includes a external tsx reference, you have to add a CustomParser
+If your tmx file includes an external tsx reference, you have to add a CustomParser
 ```dart
 class CustomTsxProvider extends TsxProvider {
   @override
@@ -56,4 +56,4 @@ Alternatively load a json file.
 
 ### Implementation
 
-For further information and more usage examples, please take a look at the examples in [flame_tiled](https://github.com/flame-engine/flame_tiled).
+For further information and more usage examples, please take a look at the examples in [flame_tiled](https://github.com/flame-engine/flame/tree/main/packages/flame_tiled).

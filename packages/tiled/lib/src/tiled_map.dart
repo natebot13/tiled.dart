@@ -1,9 +1,13 @@
-part of tiled;
+import 'dart:collection';
+
+import 'package:collection/collection.dart';
+import 'package:tiled/tiled.dart';
+import 'package:xml/xml.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <map>
+/// `<map>`
 ///
 /// * version: The TMX format version. Was “1.0” so far, and will be incremented
 ///   to match minor Tiled releases.
@@ -51,10 +55,10 @@ part of tiled;
 ///
 /// The staggered orientation refers to an isometric map using staggered axes.
 ///
-/// Can contain at most one: <properties>
+/// Can contain at most one: `<properties>`
 ///
-/// Can contain any number: <tileset>, <layer>, <objectgroup>, <imagelayer>,
-/// <group> (since 1.0), <editorsettings> (since 1.3)
+/// Can contain any number: `<tileset>`, `<layer>`, `<objectgroup>`,
+/// `<imagelayer>`, `<group>` (since 1.0), `<editorsettings>` (since 1.3)
 class TiledMap {
   TileMapType type;
   String version;
@@ -70,7 +74,17 @@ class TiledMap {
   List<Tileset> tilesets;
   List<Layer> layers;
 
-  String? backgroundColor;
+  /// Hex-formatted color (#RRGGBB or #AARRGGBB) to be rendered as a solid color
+  /// behind all other layers (optional).
+  String? backgroundColorHex;
+
+  /// [ColorData] to be rendered as a solid color behind all other layers
+  /// (optional).
+  ///
+  /// Parsed from [backgroundColorHex], will be null if parsing fails for any
+  /// reason.
+  ColorData? backgroundColor;
+
   int compressionLevel;
 
   int? nextLayerId;
@@ -81,22 +95,26 @@ class TiledMap {
   List<EditorSetting> editorSettings;
   CustomProperties properties;
 
+  // Cache the object by ID when accessed.
+  Map<int, TiledObject>? _cachedObjects;
+
   // only for hexagonal maps:
   int? hexSideLength;
   StaggerAxis? staggerAxis;
   StaggerIndex? staggerIndex;
 
   TiledMap({
+    required this.width,
+    required this.height,
+    required this.tileWidth,
+    required this.tileHeight,
     this.type = TileMapType.map,
     this.version = '1.0',
     this.tiledVersion,
-    required this.width,
-    required this.height,
     this.infinite = false,
-    required this.tileWidth,
-    required this.tileHeight,
     this.tilesets = const [],
     this.layers = const [],
+    this.backgroundColorHex,
     this.backgroundColor,
     this.compressionLevel = -1,
     this.hexSideLength,
@@ -118,9 +136,7 @@ class TiledMap {
     String contents,
     Future<TsxProvider> Function(String key) tsxProviderFunction,
   ) async {
-    final tsxSourcePaths = XmlDocument.parse(contents)
-        .rootElement
-        .children
+    final tsxSourcePaths = XmlDocument.parse(contents).rootElement.children
         .whereType<XmlElement>()
         .where((element) => element.name.local == 'tileset')
         .map((e) => e.getAttribute('source'));
@@ -230,9 +246,12 @@ class TiledMap {
           .map(tilesetByTileGId)
           .toSet() // The different gid can be in the same tileset
           .expand(
-            (tileset) =>
-                [tileset.image, ...tileset.tiles.map((tile) => tile.image)],
+            (tileset) => [
+              tileset.image,
+              ...tileset.tiles.map((tile) => tile.image),
+            ],
           )
+          // ignore: deprecated_member_use
           .whereNotNull()
           .toList();
     }
@@ -268,6 +287,27 @@ class TiledMap {
     throw ArgumentError('Layer $name not found');
   }
 
+  /// Finds the [TiledObject] in this map with the unique [id].
+  /// Objects have map wide unique IDs which are never reused.
+  /// https://doc.mapeditor.org/en/stable/reference/tmx-map-format/#object
+  ///
+  /// This reads through a cached map of all the objects so it does not
+  /// need to loop through all the object layers each time.
+  ///
+  /// Returns null if not found.
+  TiledObject? objectById(int id) {
+    if (_cachedObjects == null) {
+      _cachedObjects = {};
+      layers.whereType<ObjectGroup>().forEach((objectGroup) {
+        for (final object in objectGroup.objects) {
+          _cachedObjects![object.id] = object;
+        }
+      });
+    }
+
+    return _cachedObjects?[id];
+  }
+
   Tileset tilesetByName(String name) {
     return tilesets.firstWhere(
       (element) => element.name == name,
@@ -276,7 +316,8 @@ class TiledMap {
   }
 
   factory TiledMap.parse(Parser parser, {List<TsxProvider>? tsxList}) {
-    final backgroundColor = parser.getStringOrNull('backgroundcolor');
+    final backgroundColorHex = parser.getStringOrNull('backgroundcolor');
+    final backgroundColor = parser.getColorOrNull('backgroundcolor');
     final compressionLevel = parser.getInt('compressionlevel', defaults: -1);
     final height = parser.getInt('height');
     final hexSideLength = parser.getIntOrNull('hexsidelength');
@@ -316,7 +357,6 @@ class TiledMap {
       (json) => json.getChildrenAs('tilesets', parseTileset),
       (xml) => xml.getChildrenAs('tileset', parseTileset),
     );
-
     final layers = Layer.parseLayers(parser);
     final properties = parser.getProperties();
     final editorSettings = parser.getChildrenAs(
@@ -335,6 +375,7 @@ class TiledMap {
       tileHeight: tileHeight,
       tilesets: tilesets,
       layers: layers,
+      backgroundColorHex: backgroundColorHex,
       backgroundColor: backgroundColor,
       compressionLevel: compressionLevel,
       hexSideLength: hexSideLength,

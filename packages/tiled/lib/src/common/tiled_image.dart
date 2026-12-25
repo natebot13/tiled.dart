@@ -1,9 +1,10 @@
-part of tiled;
+import 'package:meta/meta.dart';
+import 'package:tiled/src/parser.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <image>
+/// `<image>`
 ///
 /// * format: Used for embedded images, in combination with a data child
 ///   element.
@@ -34,13 +35,13 @@ class TiledImage {
   });
 
   TiledImage.parse(Parser parser)
-      : this(
-          source: parser.getStringOrNull('source'),
-          format: parser.getStringOrNull('format'),
-          width: parser.getIntOrNull('width'),
-          height: parser.getIntOrNull('height'),
-          trans: parser.getStringOrNull('trans'),
-        );
+    : this(
+        source: parser.getStringOrNull('source'),
+        format: parser.getStringOrNull('format'),
+        width: parser.getIntOrNull('width'),
+        height: parser.getIntOrNull('height'),
+        trans: parser.getStringOrNull('trans'),
+      );
 
   /// Needed for getTiledImages in TileMap;
   /// Images are equal if their source is equal.

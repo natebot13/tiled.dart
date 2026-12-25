@@ -1,9 +1,9 @@
-part of tiled;
+import 'package:tiled/tiled.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <template>
+/// `<template>`
 ///
 /// The template root element contains the saved map object and a tileset
 /// element that points to an external tileset, if the object is a tile object.
@@ -18,7 +18,7 @@ part of tiled;
 ///   </template>
 /// ```
 ///
-/// Can contain at most one: <tileset>, <object>
+/// Can contain at most one: `<tileset>`, `<object>`
 class Template {
   Tileset? tileSet;
   TiledObject? object;
@@ -29,8 +29,8 @@ class Template {
   });
 
   Template.parse(Parser parser)
-      : this(
-          tileSet: parser.getSingleChildOrNullAs('tileset', Tileset.parse),
-          object: parser.getSingleChildOrNullAs('object', TiledObject.parse),
-        );
+    : this(
+        tileSet: parser.getSingleChildOrNullAs('tileset', Tileset.parse),
+        object: parser.getSingleChildOrNullAs('object', TiledObject.parse),
+      );
 }

@@ -7,28 +7,26 @@ part of 'tiled_world.dart';
 // **************************************************************************
 
 TiledWorld _$TiledWorldFromJson(Map<String, dynamic> json) => TiledWorld(
-      maps: (json['maps'] as List<dynamic>?)
-          ?.map((e) => WorldMap.fromJson(e as Map<String, dynamic>))
-          .toList(),
-    );
+  maps: (json['maps'] as List<dynamic>?)
+      ?.map((e) => WorldMap.fromJson(e as Map<String, dynamic>))
+      .toList(),
+);
 
 Map<String, dynamic> _$TiledWorldToJson(TiledWorld instance) =>
-    <String, dynamic>{
-      'maps': instance.maps.map((e) => e.toJson()).toList(),
-    };
+    <String, dynamic>{'maps': instance.maps.map((e) => e.toJson()).toList()};
 
 WorldMap _$WorldMapFromJson(Map<String, dynamic> json) => WorldMap(
-      fileName: json['fileName'] as String,
-      width: json['width'] as int,
-      height: json['height'] as int,
-      x: json['x'] as int? ?? 0,
-      y: json['y'] as int? ?? 0,
-    );
+  fileName: json['fileName'] as String,
+  width: (json['width'] as num).toInt(),
+  height: (json['height'] as num).toInt(),
+  x: (json['x'] as num?)?.toInt() ?? 0,
+  y: (json['y'] as num?)?.toInt() ?? 0,
+);
 
 Map<String, dynamic> _$WorldMapToJson(WorldMap instance) => <String, dynamic>{
-      'fileName': instance.fileName,
-      'width': instance.width,
-      'height': instance.height,
-      'x': instance.x,
-      'y': instance.y,
-    };
+  'fileName': instance.fileName,
+  'width': instance.width,
+  'height': instance.height,
+  'x': instance.x,
+  'y': instance.y,
+};

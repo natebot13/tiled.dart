@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' show Rectangle;
 
+import 'package:collection/collection.dart';
 import 'package:test/test.dart';
 import 'package:tiled/tiled.dart';
 import 'package:xml/xml.dart';
@@ -37,6 +38,14 @@ void main() {
   group('Parser.parse populates Map with tilesets', () {
     test('and Map.tilesets is the correct size', () {
       expect(map.tilesets.length, equals(1));
+    });
+
+    test('and Map.backgroundColor is the correct', () {
+      expect(map.backgroundColorHex, equals('#ccddaaff'));
+      expect(
+        map.backgroundColor,
+        equals(ColorData.hex(int.parse('0xccddaaff'))),
+      );
     });
 
     group('and the first tileset', () {
@@ -80,19 +89,21 @@ void main() {
           );
           expect(
             properties.getValue<String>('multiline string'),
-            equals('Hello,\nWorld'),
+            Platform.isWindows
+                ? equals('Hello,\r\nWorld')
+                : equals('Hello,\nWorld'),
           );
           expect(
             properties.getValue<int>('integer property'),
             equals(42),
           );
           expect(
-            properties.getProperty<ColorProperty>('color property')!.value,
+            properties.getProperty<ColorProperty>('color property')!.hexValue,
             equals('#00112233'),
           );
           expect(
-            properties.getValue<String>('color property'),
-            equals('#00112233'),
+            properties.getValue<ColorData>('color property'),
+            equals(const ColorData.hex(0x00112233)),
           );
           expect(
             properties.getValue<double>('float property'),
@@ -226,6 +237,15 @@ void main() {
       test('has the right class_', () {
         expect(og.class_, equals('objectLayer1Class'));
       });
+
+      test('has the right text object with ID 5', () {
+        final textObject = (og as ObjectGroup).objects.firstWhereOrNull(
+          (element) => element.id == 5,
+        );
+        final text = textObject?.text;
+        expect(text?.wrap, equals(true));
+        expect(text?.text, equals('Hello World'));
+      });
     });
   });
 
@@ -290,9 +310,9 @@ void main() {
 
   group('External tileset tile parsing', () {
     test('it parsed the first tile', () {
-      return File('./test/fixtures/external_tileset_map.tmx')
-          .readAsString()
-          .then((xml) {
+      return File(
+        './test/fixtures/external_tileset_map.tmx',
+      ).readAsString().then((xml) {
         final map = TileMapParser.parseTmx(
           xml,
           tsxList: [CustomTsxProvider.parse('tileid_over_tilecount.tsx')],
@@ -335,9 +355,9 @@ void main() {
   group('Map Parses Multiple Tilesets', () {
     late TiledMap map;
     setUp(() {
-      return File('./test/fixtures/map_with_multiple_tilesets.tmx')
-          .readAsString()
-          .then((xml) {
+      return File(
+        './test/fixtures/map_with_multiple_tilesets.tmx',
+      ).readAsString().then((xml) {
         final tilemapXml = XmlDocument.parse(xml).rootElement;
         final tsxSourcePaths = tilemapXml.children
             .whereType<XmlElement>()
@@ -406,8 +426,9 @@ void main() {
 
   group('Parser tiles', () {
     test('support empty terrain values', () {
-      final xml = File('./test/fixtures/map_with_empty_terrains.tmx')
-          .readAsStringSync();
+      final xml = File(
+        './test/fixtures/map_with_empty_terrains.tmx',
+      ).readAsStringSync();
       final tiledMap = TileMapParser.parseTmx(xml);
 
       final tileset = tiledMap.tilesets.first;

@@ -1,9 +1,9 @@
-part of tiled;
+import 'package:tiled/src/parser.dart';
 
 /// Below is Tiled's documentation about how this structure is represented
 /// on XML files:
 ///
-/// <tileoffset>
+/// `<tileoffset>`
 ///
 /// x: Horizontal offset in pixels. (defaults to 0)
 /// y: Vertical offset in pixels (positive is down, defaults to 0)
@@ -21,8 +21,8 @@ class TileOffset {
   });
 
   TileOffset.parse(Parser parser)
-      : this(
-          x: parser.getInt('x', defaults: 0),
-          y: parser.getInt('y', defaults: 0),
-        );
+    : this(
+        x: parser.getInt('x', defaults: 0),
+        y: parser.getInt('y', defaults: 0),
+      );
 }
